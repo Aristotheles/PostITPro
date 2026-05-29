@@ -18,6 +18,7 @@ export default function NoteWindow() {
   const [allNotes, setAllNotes] = useState<Note[]>([]);
   const [globalPaper, setGlobalPaper] = useState<PaperStyle>("blank");
   const [isDirty, setIsDirty] = useState(false);
+  const [changeCounter, setChangeCounter] = useState(0);
 
   const editorRef = useRef<HTMLDivElement>(null);
   const saveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,6 +89,7 @@ export default function NoteWindow() {
   const updateNote = useCallback(
     async (changes: Partial<Note>) => {
       setIsDirty(true);
+      setChangeCounter((c) => c + 1);
       setNote((prevNote) => {
         if (!prevNote) return null;
         const updated = { ...prevNote, ...changes, updatedAt: Date.now() };
@@ -245,7 +247,32 @@ export default function NoteWindow() {
 
   const handleEditorInput = () => {
     setIsDirty(true);
+    setChangeCounter((c) => c + 1);
   };
+
+  // Debounced Autosave Effect
+  useEffect(() => {
+    if (!isDirty || !note) return;
+
+    const delayDebounce = setTimeout(async () => {
+      let latestContent = note.contentHtml;
+      if (note.type === "text" && editorRef.current) {
+        latestContent = editorRef.current.innerHTML;
+      }
+      
+      const updatedNote = { ...note, contentHtml: latestContent, updatedAt: Date.now() };
+      const latestAll = allNotesRef.current.map((n) => (n.id === updatedNote.id ? updatedNote : n));
+      
+      try {
+        await saveNotes(latestAll);
+        setIsDirty(false);
+      } catch (err) {
+        console.error("Otomatik kaydetme hatası:", err);
+      }
+    }, 1500); // 1.5 saniye bekleme süresi
+
+    return () => clearTimeout(delayDebounce);
+  }, [changeCounter]);
 
   if (!note) return null;
 

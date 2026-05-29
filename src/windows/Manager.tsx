@@ -119,13 +119,16 @@ export default function Manager() {
   );
 
   const handleToggleAutostart = async () => {
+    const nextState = !autostartEnabled;
+    // Optimistik guncelleme - Arayuz aninda tepki verir!
+    setAutostartEnabled(nextState);
     try {
-      const nextState = !autostartEnabled;
       await invoke("set_autostart", { enable: nextState });
-      setAutostartEnabled(nextState);
       setSyncStatus(nextState ? "Otomatik baslatma aktif edildi!" : "Otomatik baslatma devre disi birakildi.");
       setTimeout(() => setSyncStatus(""), 3000);
     } catch (err: any) {
+      // Hata durumunda eski haline geri cevir
+      setAutostartEnabled(!nextState);
       setSyncStatus("Autostart hatasi: " + err.message);
     }
   };

@@ -1,5 +1,6 @@
 use tauri::{
     tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState},
+    menu::{Menu, MenuItem},
     Manager,
 };
 use std::fs::File;
@@ -7,19 +8,19 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 #[tauri::command]
-fn save_nte_file(path: String, content: String) -> Result<(), String> {
+async fn save_nte_file(path: String, content: String) -> Result<(), String> {
     std::fs::create_dir_all(Path::new(&path).parent().ok_or("Gecersiz yol")?)
         .map_err(|e| e.to_string())?;
     std::fs::write(path, content).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn read_nte_file(path: String) -> Result<String, String> {
+async fn read_nte_file(path: String) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_default_nte_path(app: tauri::AppHandle) -> Result<String, String> {
+async fn get_default_nte_path(app: tauri::AppHandle) -> Result<String, String> {
     let mut path = app.path().document_dir().map_err(|e| e.to_string())?;
     path.push("PostItPro");
     path.push("notes.nte");
@@ -27,7 +28,7 @@ fn get_default_nte_path(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn backup_notes_to_zip(nte_path: String, zip_path: String) -> Result<(), String> {
+async fn backup_notes_to_zip(nte_path: String, zip_path: String) -> Result<(), String> {
     let nte_file_path = Path::new(&nte_path);
     if !nte_file_path.exists() {
         return Err("Yedeklenecek .nte dosyasi bulunamadi".to_string());
@@ -54,7 +55,7 @@ fn backup_notes_to_zip(nte_path: String, zip_path: String) -> Result<(), String>
 }
 
 #[tauri::command]
-fn restore_notes_from_zip(zip_path: String, nte_path: String) -> Result<String, String> {
+async fn restore_notes_from_zip(zip_path: String, nte_path: String) -> Result<String, String> {
     let zip_file = File::open(&zip_path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(zip_file).map_err(|e| e.to_string())?;
 
@@ -80,7 +81,7 @@ fn restore_notes_from_zip(zip_path: String, nte_path: String) -> Result<String, 
 }
 
 #[tauri::command]
-fn is_autostart_enabled() -> bool {
+async fn is_autostart_enabled() -> bool {
     let output = std::process::Command::new("reg")
         .args(&["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "PostItPro"])
         .output();
@@ -92,7 +93,7 @@ fn is_autostart_enabled() -> bool {
 }
 
 #[tauri::command]
-fn set_autostart(enable: bool) -> Result<(), String> {
+async fn set_autostart(enable: bool) -> Result<(), String> {
     let exe_path = std::env::current_exe()
         .map_err(|e| format!("Executable yolu bulunamadi: {}", e))?;
     let exe_str = exe_path.to_string_lossy();
@@ -154,10 +155,30 @@ pub fn run() {
             set_autostart
         ])
         .setup(|app| {
+            // Native sistem tepsisi menusu olustur
+            let show_i = MenuItem::with_id(app, "show", "Ana Menü", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+
             // Sistem tepsisi olustur
             let _tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("PostItPro")
+                .menu(&menu)
+                .on_menu_event(|app, event| {
+                    match event.id.as_ref() {
+                        "quit" => {
+                            app.exit(0);
+                        }
+                        "show" => {
+                            if let Some(window) = app.get_webview_window("manager") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                        _ => {}
+                    }
+                })
                 .on_tray_icon_event(|tray, event| {
                     match event {
                         TrayIconEvent::Click {
@@ -165,10 +186,14 @@ pub fn run() {
                             button_state: MouseButtonState::Up,
                             ..
                         } => {
-                            // Sol tikta manager penceresini goster/odakla
+                            // Sol tikta manager penceresini goster/gizle toggle et
                             if let Some(window) = tray.app_handle().get_webview_window("manager") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
+                                if window.is_visible().unwrap_or(false) {
+                                    let _ = window.hide();
+                                } else {
+                                    let _ = window.show();
+                                    let _ = window.set_focus();
+                                }
                             }
                         }
                         _ => {}
@@ -177,6 +202,15 @@ pub fn run() {
                 .build(app)?;
 
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Manager penceresi kapatilmak istendiginde tamamen kapatma, arka planda gizle
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "manager" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .run(tauri::generate_context!())
         .expect("PostItPro baslatilamadi");

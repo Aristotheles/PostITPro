@@ -20,7 +20,8 @@
         "decorations": true,
         "transparent": false,
         "alwaysOnTop": false,
-        "url": "index.html"
+        "url": "index.html",
+        "visible": false
       }
     ],
     "security": {
